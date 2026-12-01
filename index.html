@@ -2547,9 +2547,18 @@ function deshacer(id){
   // Devuelve la promesa (antes no hacía falta) para que deshacerDesdeHistorial() pueda
   // esperar a que termine y recién ahí refrescar la pestaña de historial.
   return postAction('deshacerEstado', { id_pedido:id }).then(res => {
-    if(!res.ok) return showToast('Nada para deshacer');
-    showToast('Se deshizo el último cambio');
-    cargarPedidos();
+    if(res.ok){ showToast('Se deshizo el último cambio'); cargarPedidos(); return; }
+    // Caso real (dic 2026): un pedido "En preparación" sin cambio anterior guardado (ya se
+    // había deshecho una vez, o volvió de un cierre deshecho) no se podía bajar a "Nuevo" para
+    // cancelarlo, y quedaba trabado. Si el servidor no tiene a qué volver, se retrocede un
+    // paso según el estado: En preparación -> Nuevo, Listo -> En preparación.
+    const anterior = o ? { prep:'nuevo', listo:'prep' }[o.estado] : null;
+    if(!anterior) return showToast('Nada para deshacer');
+    return postAction('actualizarEstado', { id_pedido:id, estado:anterior }).then(res2 => {
+      if(!res2.ok) return showToast(CAJA_MOTIVO_MSG[res2.error] || 'No se pudo deshacer: ' + (res2.error||''));
+      showToast(anterior === 'nuevo' ? 'Volvió a Nuevo — ahora se puede cancelar' : 'Volvió a En preparación');
+      cargarPedidos();
+    });
   }).finally(unlockUI);
 }
 
